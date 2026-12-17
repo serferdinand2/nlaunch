@@ -1,0 +1,18 @@
+# Everything the guide downloads, builds or creates. None of it belongs in this repository:
+# prefix/ holds your Steam sign-in and the game, logs/ can hold your SteamID and login tickets.
+/prefix*/
+/wine-stable/
+/downloads/
+/dxvk/
+/kosmickrisp/
+/mod/
+/game
+/logs/
+/share/
+*.exe
+*.dll
+*.dylib
+*.log
+*.acf
+__pycache__/
+.DS_Store
