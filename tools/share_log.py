@@ -27,8 +27,10 @@ if vdf.exists():
     names |= set(re.findall(r'"(?:AccountName|PersonaName)"\s+"([^"]+)"', read(vdf)))
 names |= {n.upper()[:15] for n in names}  # the Windows computer name
 names |= {p for n in names for p in re.split(r"[ ._-]", n) if len(p) > 5}
-names = sorted((n for n in names if len(n) > 3 and n.lower() not in ("macbook", "player", "nosgoth", "unknown", "localhost")),
-               key=len, reverse=True)
+names = {n for n in names if n}
+common = {n for n in names if n.lower() in ("macbook", "player", "nosgoth", "unknown", "localhost")}
+short = {n for n in names - common if len(n) <= 3}
+names = sorted(names - common - short, key=len, reverse=True)
 ids = set(re.findall(r"\b7656119\d{10}\b", game + (read(vdf) if vdf.exists() else "")))
 accounts = {str(int(i) - 76561197960265728) for i in ids}
 
@@ -44,6 +46,11 @@ RULES = [
 if accounts:
     RULES.append((r"\b(?:%s)\b" % "|".join(accounts), "[SteamID]"))
 RULES += [(r"(?i)" + re.escape(n), "[name]") for n in names]
+# Short names only as whole words; everyday words only where they are clearly a name.
+IN_CONTEXT = r"(?i)(\busers[\\/]+|[?&]Name=|\"(?:AccountName|PersonaName)\"\s+\")%s(?![\w.-])"
+WHOLE_WORD = r"(?i)(?<![^\W_])%s(?![^\W_])"
+RULES += [(WHOLE_WORD % re.escape(n), "[name]") for n in short]
+RULES += [(IN_CONTEXT % re.escape(n), r"\1[name]") for n in common]
 RULES += [(re.escape(c), "[match code]") for c in set(re.findall(r"NEW CODE:(\w+?)From:", game)) if len(c) > 5]
 
 def clean(t):
@@ -113,9 +120,14 @@ out += ["", "== BCMPMod.log", "", read(mod) if mod.exists() else "(none)", "", "
 text = clean("\n".join(out))
 left = [k for k, v in {"a name": names, "a SteamID": ids | accounts}.items() if any(x.lower() in text.lower() for x in v)]
 left += [k for k, r in {"a SteamID": r"7656119\d{10}|0x0110000", "an encrypted line": r"(?m)^\[[\d.]+\] \*:", "an email address": r"[\w.]+@[\w-]+\.\w"}.items() if re.search(r, text)]
+left += ["a name"] if any(re.search(WHOLE_WORD % re.escape(n), text) for n in short) else []
+left += ["a name"] if any(re.search(IN_CONTEXT % re.escape(n), text) for n in common) else []
 if left:
     sys.exit("Not written, the cleaned log still contains: " + ", ".join(sorted(set(left))))
 (ROOT / "share").mkdir(exist_ok=True)
 dest = ROOT / "share" / f"nosgoth-log-{datetime.datetime.fromtimestamp(launch.stat().st_mtime):%Y-%m-%d-%H%M}.txt"
 dest.write_text(text)
+if common:
+    print(f"Note: these everyday words are also part of a name on this Mac or in the game, so they were only removed where "
+          f"they're clearly a name: {', '.join(sorted({n.lower() for n in common}))}. Check the log before you share it.")
 print(f"Log to share: {dest} ({len(text) // 1024} KB, {len(starts)} private match attempts, {len(net)} network calls, {seen} data samples)")

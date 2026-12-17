@@ -6,7 +6,7 @@ Reads the manifest from the update URL in NosgothLauncher.exe.config, then for e
   missing -> download; present + Mandatory + SHA-256 differs -> download.
 Originals that get replaced are copied once to ~/Games/Nosgoth/mod/originals/ first.
 """
-import hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.parse
 
 GAME = os.path.realpath(sys.argv[1])
 BACKUP = os.path.expanduser("~/Games/Nosgoth/mod/originals")
@@ -17,21 +17,31 @@ def update_url():
     m = re.search(r'name="updateURL".*?<value>(.*?)</value>', open(CFG, encoding="utf-8-sig").read(), re.S)
     return m.group(1).strip() if m else "https://api.nosgoth.rip/manifest"
 
-def fetch(url, dest=None):
-    # The manifest itself comes over HTTPS. Some file links in it are plain http://; try the
-    # https:// form first and fall back to http. Downloaded files are checked against the
-    # SHA-256 from the HTTPS manifest, so a tampered download is rejected either way.
-    urls = [url]
-    if url.startswith("http://"):
-        urls = ["https://" + url[len("http://"):], url]
-    last = None
-    for u in urls:
-        cmd = ["curl", "-fsSL", "--proto", "=http,https", "-A", "NosgothLauncher", u]
-        r = subprocess.run(cmd + (["-o", dest] if dest else []), capture_output=True)
+def curl(url, protocols, *options):
+    # -q: ignore ~/.curlrc. Redirects may only use the same protocols.
+    return subprocess.run(["curl", "-q", "-fsSL", "--proto", "=" + protocols, "--proto-redir", "=" + protocols,
+                           "-A", "NosgothLauncher", *options, "--url", url], capture_output=True)
+
+def fetch_manifest(url):
+    # Everything else is checked against this file, so it must come over HTTPS all the way.
+    r = curl(url, "https")
+    if r.returncode:
+        sys.exit(f"Could not get the update manifest: {r.stderr.decode(errors='replace').strip()}")
+    return r.stdout
+
+def fetch_file(url, dest):
+    # Some file links in the manifest are plain http://. Try the https:// form first and fall back
+    # to http; the caller checks every file against its SHA-256 from the HTTPS manifest.
+    parts = urllib.parse.urlsplit(str(url))
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        sys.exit(f"Refusing an unexpected download address: {url!r}")
+    for scheme, protocols in (("https", "https"), ("http", "http,https")):
+        if scheme == "http" and parts.scheme != "http":
+            break
+        r = curl(parts._replace(scheme=scheme).geturl(), protocols, "-o", dest)
         if r.returncode == 0:
-            return None if dest else r.stdout
-        last = r
-    raise RuntimeError(f"download failed: {url}: {last.stderr.decode(errors='replace').strip()}")
+            return
+    raise RuntimeError(f"download failed: {url}: {r.stderr.decode(errors='replace').strip()}")
 
 def sha256(p):
     h = hashlib.sha256()
@@ -51,7 +61,7 @@ def main():
     url = update_url()
     if not url.startswith("https://"):
         sys.exit("Refusing a non-HTTPS manifest URL: " + url)
-    man = json.loads(fetch(url))
+    man = json.loads(fetch_manifest(url))
     if (get(man, "LauncherBuild") or 0) > LAUNCHER_BUILD:
         print(f"Note: the mod has a newer launcher (build {get(man, 'LauncherBuild')}); "
               f"this Mac setup does not use it. Installer: {get(man, 'DownloadURL')}")
@@ -74,12 +84,14 @@ def main():
             if not os.path.exists(b):
                 os.makedirs(os.path.dirname(b), exist_ok=True)
                 shutil.copy2(dest, b)
+        if not re.fullmatch(r"[0-9a-f]{64}", want):
+            sys.exit(f"  FAILED: the manifest has no valid SHA-256 for {rel}; not downloading it")
         print(f"  downloading {rel}")
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(dest)); os.close(fd)
         try:
-            fetch(get(fm, "DownloadURL"), tmp)
+            fetch_file(get(fm, "DownloadURL"), tmp)
             got = sha256(tmp)
-            if want and got != want:
+            if got != want:
                 print(f"  FAILED: {rel} hash mismatch after download")
                 os.remove(tmp); sys.exit(1)
             os.replace(tmp, dest)

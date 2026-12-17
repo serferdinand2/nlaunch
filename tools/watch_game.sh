@@ -42,13 +42,14 @@ if [ -n "$G" ]; then
     MEM=$(footprint -p "$G" 2>/dev/null | awk '/phys_footprint:/ {v=$2; if ($3=="GB") v*=1024; if ($3=="KB") v/=1024; printf "%.0f", v}')
     GPU=$(ioreg -r -d 1 -w 0 -c IOAccelerator 2>/dev/null | grep -o -E '"Device Utilization %"=[0-9]+' | head -1 | cut -d= -f2)
     FPS=$(tail -c 100000 logs/game.log 2>/dev/null | grep -a -o -E 'approx [0-9.]+fps' | tail -1 | grep -o -E '[0-9.]+')
-    read -r MT MAP < <(tr -d '\r' < "$LAUNCH" 2>/dev/null | grep -E 'Log: LoadMap: ' | tail -1 | sed -E 's/^\[([0-9]+)[.0-9]*\] Log: LoadMap: ([^?]+).*/\1 \2/')
+    read -r MT MAP < <(tr -d '\r' < "$LAUNCH" 2>/dev/null | grep -E 'Log: LoadMap: ' | tail -1 | sed -nE 's/^\[([0-9]+)[.0-9]*\] Log: LoadMap: ([A-Za-z0-9_.:\/-]+).*/\1 \2/p')
+    [[ "$MT" =~ ^[0-9]+$ ]] || { MT=0; MAP=""; }   # the map name comes from the game server: accept nothing else
     NOW=$(( $(date +%s) - T0 ))
     [ -n "$CPU" ] && echo "$NOW,$CPU,${T1:-0},${T2:-0},${MEM:-0},${GPU:-0},${FPS:-0},${MAP:-?}" >> "$OUT"
     if [ "${PROFILE:-0}" = 1 ] && [ "$NS" -lt 3 ]; then
-      if [ -n "$MAP" ] && [ "$NOW" -ge $(( 10#${MT:-0} + 45 )) ] && [[ "$SAMPLED" != *" $MAP@$MT "* ]]; then
+      if [ -n "$MAP" ] && [ "$NOW" -ge $(( 10#$MT + 45 )) ] && [[ "$SAMPLED" != *" $MAP@$MT "* ]]; then
         NS=$((NS + 1)); SAMPLED="$SAMPLED$MAP@$MT "
-        sample "$G" 5 -file "logs/sample-$MODE-$NS-$MAP.txt" >/dev/null 2>&1
+        sample "$G" 5 -file "logs/sample-$MODE-$NS-${MAP//[^A-Za-z0-9_-]/_}.txt" >/dev/null 2>&1
       fi
     fi
     sleep 3

@@ -48,7 +48,7 @@ This follows the launcher's rules, using the manifest at `https://api.nosgoth.ri
 - A mandatory file with a different SHA-256 is replaced, and the original is saved once in `mod/originals`.
 - Other files are left alone, which is why changes to `BCMPMod.ini` survive.
 
-The manifest must come over HTTPS, and every download is checked against its hash. Requests use the launcher's user agent, `NosgothLauncher`.
+The manifest must come over HTTPS, redirects included. Every download is checked against its SHA-256, and a file without a valid one is refused. Requests use the launcher's user agent, `NosgothLauncher`.
 
 ## 4. Graphics: DXVK, `vkshim` and KosmicKrisp
 
