@@ -25,18 +25,17 @@ Nosgoth is a 32-bit DirectX 9 game from 2015 that loads .NET code when it starts
 | Steam's sign-in window stays black | [`swhwrap`](tools/swhwrap), a wrapper for Steam's browser |
 
 ```mermaid
-flowchart LR
-    subgraph Programs
-        S[Windows Steam] -->|login ticket| N[nlaunch]
+flowchart TB
+    subgraph P[Starting the game]
+        direction LR
+        S[Windows Steam] -->|login ticket| N[nlaunch] --> G[Nosgoth + mod]
         U[update_mod.py] -->|mod files| G
-        N --> G[Nosgoth + Community Mod]
     end
-    subgraph Graphics
-        G -->|DirectX 9| D[DXVK]
-        D -->|Vulkan| V[vkshim]
-        V --> K[KosmicKrisp]
-        K --> M[Metal]
+    subgraph V[Drawing it]
+        direction LR
+        D[DXVK] -->|Vulkan| K[vkshim + KosmicKrisp] --> M[Metal]
     end
+    P -->|DirectX 9| V
 ```
 
 ## What you need
